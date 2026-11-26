@@ -17,7 +17,13 @@ import pytest
 
 from core.tools.profiling import profile_dataset, calculate_target_correlations
 from core.tools.cleaning import prepare_features_and_target, build_preprocessor_pipeline
-from core.tools.modeling import split_train_test, evaluate_cross_validation, fit_and_evaluate_final_model
+from core.tools.modeling import (
+    split_train_test,
+    evaluate_cross_validation,
+    fit_and_evaluate_final_model,
+    resolve_champion_model_name,
+    calculate_nadeau_bengio_ttest,
+)
 from core.tools.plotting import generate_all_figures
 from core.tools.predict import save_artifacts_for_prediction, predict_single_or_batch
 from core.tools.notebook import build_reproducible_notebook, verify_and_replay_notebook
@@ -207,3 +213,18 @@ def test_missing_column_is_rejected(sample_regression_data: Path, tmp_path: Path
     invalid_input = {"bmi": 28.5, "smoker": "no"}
     with pytest.raises(ValueError, match="Input ditolak: Kolom wajib 'age' tidak ditemukan"):
         predict_single_or_batch(run_dir, invalid_input)
+
+
+def test_champion_name_resolution_and_nadeau_bengio_guard():
+    """Memastikan nama model LLM yang tidak persis cocok tidak memicu error broadcast (0,) vs (5,)."""
+    clf_keys = ["Baseline (Dummy)", "Logistic Regression", "Random Forest", "Gradient Boosting"]
+    reg_keys = ["Baseline (Dummy)", "Ridge Regression", "Random Forest", "Gradient Boosting"]
+
+    assert resolve_champion_model_name("LogisticRegression", clf_keys) == "Logistic Regression"
+    assert resolve_champion_model_name("RandomForestClassifier", clf_keys) == "Random Forest"
+    assert resolve_champion_model_name("Ridge", reg_keys) == "Ridge Regression"
+    assert resolve_champion_model_name("UnknownModel", reg_keys) == "Ridge Regression"
+
+    res_empty = calculate_nadeau_bengio_ttest([], [0.5, 0.5, 0.5, 0.5, 0.5], n_splits=5)
+    assert res_empty["p_value"] == 1.0
+    assert res_empty["is_significant"] is False

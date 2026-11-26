@@ -177,6 +177,50 @@ def evaluate_cross_validation(
     }
 
 
+def resolve_champion_model_name(champion_model_name: str, candidate_names: List[str]) -> str:
+    """Menormalisasi nama model usulan LLM agar selalu cocok tepat dengan kunci kandidat model."""
+    if not candidate_names:
+        return champion_model_name or "Logistic Regression"
+
+    raw = (champion_model_name or "").strip()
+    raw_lower = raw.lower()
+    raw_compact = raw_lower.replace(" ", "").replace("_", "").replace("-", "")
+
+    # 1. Kecocokan tepat atau tanpa spasi/pemisah
+    for name in candidate_names:
+        n_lower = name.lower()
+        n_compact = n_lower.replace(" ", "").replace("_", "").replace("-", "")
+        if raw_lower == n_lower or raw_compact == n_compact:
+            return name
+
+    # 2. Kecocokan substring atau alias umum sklearn/LLM
+    aliases = {
+        "logistic": "Logistic Regression",
+        "logreg": "Logistic Regression",
+        "ridge": "Ridge Regression",
+        "randomforest": "Random Forest",
+        "rf": "Random Forest",
+        "gradientboost": "Gradient Boosting",
+        "gbm": "Gradient Boosting",
+        "gb": "Gradient Boosting",
+        "dummy": "Baseline (Dummy)",
+        "baseline": "Baseline (Dummy)",
+    }
+    for name in candidate_names:
+        n_lower = name.lower()
+        n_compact = n_lower.replace(" ", "").replace("_", "").replace("-", "")
+        if raw_compact and (n_compact in raw_compact or raw_compact in n_compact):
+            return name
+
+    for alias_key, target_name in aliases.items():
+        if alias_key in raw_compact and target_name in candidate_names:
+            return target_name
+
+    # 3. Fallback aman: model non-baseline pertama yang tersedia
+    non_base = [n for n in candidate_names if "baseline" not in n.lower() and "dummy" not in n.lower()]
+    return non_base[0] if non_base else candidate_names[0]
+
+
 def fit_and_evaluate_final_model(
     X_train: pd.DataFrame,
     y_train: pd.Series,
@@ -193,20 +237,8 @@ def fit_and_evaluate_final_model(
     Mengembalikan: (fitted_pipeline, test_metrics, top_feature_importance).
     """
     models = get_candidate_models(task_type, random_state)
-    
-    # Pilih instance model berdasarkan nama
-    model_instance = None
-    for k, v in models.items():
-        if k.lower() in champion_model_name.lower() or champion_model_name.lower() in k.lower():
-            model_instance = v
-            champion_model_name = k
-            break
-            
-    if model_instance is None:
-        # Default jika nama tidak cocok
-        default_key = "Random Forest" if "random" in champion_model_name.lower() else "Logistic Regression"
-        model_instance = models.get(default_key, list(models.values())[1])
-        champion_model_name = default_key
+    champion_model_name = resolve_champion_model_name(champion_model_name, list(models.keys()))
+    model_instance = models[champion_model_name]
 
     # Rakit final pipeline lengkap
     final_pipeline = Pipeline(steps=[
@@ -317,7 +349,12 @@ def calculate_nadeau_bengio_ttest(
     Var_corr = s^2 * (1/J + n_test/n_train) di mana n_test/n_train = 1/(n_splits - 1).
     """
     from scipy import stats
-    diff = np.array(scores_champ) - np.array(scores_base)
+    arr_champ = np.asarray(scores_champ or [], dtype=float).ravel()
+    arr_base = np.asarray(scores_base or [], dtype=float).ravel()
+    if arr_champ.size < 2 or arr_base.size < 2 or arr_champ.size != arr_base.size:
+        return {"delta_mean": 0.0, "p_value": 1.0, "is_significant": False, "occam_verdict": "Perbandingan CV tidak seimbang atau tidak tersedia"}
+
+    diff = arr_champ - arr_base
     J = len(diff)
     if J < 2 or np.all(diff == 0):
         return {"delta_mean": 0.0, "p_value": 1.0, "is_significant": False, "occam_verdict": "Performa identik"}
@@ -365,7 +402,8 @@ def run_permutation_canary_test(
     y_shuffled = pd.Series(rng.permutation(y_train), index=y_train.index)
 
     models = get_candidate_models(task_type, random_state)
-    model = models.get(champion_model_name, list(models.values())[1])
+    resolved_name = resolve_champion_model_name(champion_model_name, list(models.keys()))
+    model = models[resolved_name]
 
     canary_pipe = Pipeline([
         ("preprocessor", preprocessor),

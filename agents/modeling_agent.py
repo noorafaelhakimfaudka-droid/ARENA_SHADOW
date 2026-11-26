@@ -23,7 +23,8 @@ from core.tools.modeling import (
     fit_and_evaluate_final_model,
     split_train_test,
     calculate_nadeau_bengio_ttest,
-    run_permutation_canary_test
+    run_permutation_canary_test,
+    resolve_champion_model_name
 )
 from core.tools.profiling import calculate_adversarial_validation
 
@@ -71,7 +72,10 @@ def run_modeling_debate(
         stance="PENILAIAN_OCCAM_RAZOR"
     )
 
-    chosen_champion = stat_res.get("champion_model") or "Random Forest"
+    chosen_champion = resolve_champion_model_name(
+        stat_res.get("champion_model") or "",
+        list(cv_data["cv_results"].keys())
+    )
 
     # Langkah 2: Robustness Investigator menganalisis Overfit Gap & Ketahanan
     prompt_rob = f"""
