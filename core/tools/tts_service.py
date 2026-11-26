@@ -224,7 +224,7 @@ async def synthesize_round_audio(session_id: str, round_idx: int, round_data: Di
             pitch=params["pitch"],
             volume=params["volume"]
         )
-        await comm.save(str(out_file))
+        await asyncio.wait_for(comm.save(str(out_file)), timeout=8.0)
         return f"/app/static/audio/{out_file.name}"
     except Exception as e:
         print(f"[EDGE TTS ERROR]: Babak {round_idx} gagal: {e}")

@@ -390,7 +390,7 @@ for r in available_runs:
 # Wadah Utama Rendering Arena di Tengah Layar
 arena_placeholder = st.empty()
 
-def render_arena_view(payload: Optional[Dict[str, Any]], round_idx: int = 0, autoplay: bool = False):
+def render_arena_view(payload: Optional[Dict[str, Any]], round_idx: int = 0, autoplay: bool = False, is_live: bool = False):
     """Merender Panggung Arena di wadah tengah layar secara responsif & dinamis."""
     arena_file = BASE_DIR / "index.html"
     if not arena_file.exists():
@@ -404,6 +404,7 @@ def render_arena_view(payload: Optional[Dict[str, Any]], round_idx: int = 0, aut
     safe_session_json = json.dumps(payload, ensure_ascii=False).replace("</script>", r"<\/script>") if payload else "null"
     safe_available_json = json.dumps(available_sessions_meta, ensure_ascii=False).replace("</script>", r"<\/script>")
     should_autoplay = "true" if autoplay else "false"
+    should_live = "true" if is_live else "false"
 
     build_ts = int(time.time() * 1000)
     injected_script = f"""
@@ -413,6 +414,7 @@ window.SESSION = {safe_session_json};
 window.AVAILABLE_SESSIONS = {safe_available_json};
 window.AUTO_START = {should_autoplay};
 window.START_ROUND = {round_idx};
+window.IS_LIVE_TRAINING = {should_live};
 </script>
 """
     if "</head>" in arena_html:
@@ -605,11 +607,21 @@ with st.sidebar:
                 "rounds": [initial_round]
             }
             static_progress_file.write_text(json.dumps(live_state, ensure_ascii=False), encoding="utf-8")
-            render_arena_view(live_state, round_idx=0, autoplay=False)
+            render_arena_view(live_state, round_idx=0, autoplay=False, is_live=True)
+
+            # Sinkronkan Streamlit Secrets (untuk deployment Streamlit Cloud) ke os.environ
+            try:
+                for key_name in ("GEMINI_API_KEY", "GEMINI_MODEL"):
+                    if key_name not in os.environ and key_name in st.secrets:
+                        os.environ[key_name] = str(st.secrets[key_name])
+            except Exception:
+                pass
 
             with st.status("🏛️ Dewan 5 Agen Sedang Berdebat & Meneliti Data...", expanded=True) as status_box:
                 def on_progress(agent_key: str, msg: str, extra: Optional[Dict[str, Any]] = None):
                     st.markdown(msg)
+                    if extra and extra.get("title"):
+                        status_box.update(label=f"🏛️ {extra['title']}...", state="running")
                     if extra and not extra.get("finished"):
                         new_rnd = {
                             "agent": extra.get("agent", 0),
@@ -642,10 +654,7 @@ with st.sidebar:
                         static_progress_file.write_text(json.dumps(live_state, ensure_ascii=False), encoding="utf-8")
 
                 try:
-                    import importlib
-                    import main
-                    importlib.reload(main)
-                    main.cmd_train(args, progress_cb=on_progress)
+                    cmd_train(args, progress_cb=on_progress)
                     
                     # Bangun 16 babak penuh tervalidasi via build_arena_session_payload
                     full_payload = build_arena_session_payload(new_out_dir)
@@ -664,13 +673,10 @@ with st.sidebar:
                     static_progress_file.write_text(json.dumps(live_state, ensure_ascii=False), encoding="utf-8")
 
                     status_box.update(label="✅ Pelatihan Selesai! Seluruh 16 Babak Siap di Arena.", state="complete", expanded=False)
-                    st.success("Pelatihan selesai! Dewan 5 agen sedang mempersembahkan seluruh 16 babak debat secara berurutan di panggung arena.")
-                    st.caption("Setelah selesai menyaksikan debat, klik tombol di bawah untuk menyinkronkan panel sidebar:")
-                    if st.button("🔄 Sinkronkan Sidebar dengan Sesi Baru Ini", key="btn_sync_done", type="primary"):
-                        st.query_params["run"] = new_out_dir.name
-                        if "autoplay" in st.query_params:
-                            del st.query_params["autoplay"]
-                        st.rerun()
+                    st.query_params["run"] = new_out_dir.name
+                    if "autoplay" in st.query_params:
+                        del st.query_params["autoplay"]
+                    st.rerun()
 
                 except Exception as e:
                     live_state["status"] = "error"

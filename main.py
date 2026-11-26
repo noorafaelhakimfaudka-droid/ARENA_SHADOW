@@ -74,14 +74,14 @@ def cmd_train(args, progress_cb=None, **kwargs):
     # -------------------------------------------------------------
     # RONDE 1: PROBLEM FRAMING DEBATE
     # -------------------------------------------------------------
-    def notify(agent_key: str, msg: str, extra: Optional[Dict[str, Any]] = None, pause: float = 0.8):
+    def notify(agent_key: str, msg: str, extra: Optional[Dict[str, Any]] = None, pause: float = 0.2):
         if progress_cb:
             try:
                 progress_cb(agent_key, msg, extra)
             except TypeError:
                 progress_cb(agent_key, msg)
             if pause > 0:
-                time.sleep(pause)
+                time.sleep(min(pause, 0.25))
 
     # -------------------------------------------------------------
     # RONDE 1: PROBLEM FRAMING (BABAK 1, 2, 3)

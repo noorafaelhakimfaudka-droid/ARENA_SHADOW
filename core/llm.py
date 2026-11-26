@@ -53,8 +53,8 @@ class GeminiClient:
 
     DEFAULT_MODELS = [
         "gemini-3.1-flash-lite",
-        "gemini-3.5-flash-lite",
-        "gemini-3.8-flash"
+        "gemini-flash-lite-latest",
+        "gemini-flash-latest"
     ]
 
     def __init__(
@@ -62,7 +62,7 @@ class GeminiClient:
         api_key: Optional[str] = None,
         model_name: Optional[str] = None,
         log_file: Optional[Path | str] = None,
-        timeout_seconds: int = 25
+        timeout_seconds: int = 15
     ):
         self.api_key = api_key or os.environ.get("GEMINI_API_KEY", "").strip()
         preferred_model = model_name or os.environ.get("GEMINI_MODEL", "gemini-3.1-flash-lite").strip()
@@ -75,7 +75,11 @@ class GeminiClient:
         if self.api_key:
             try:
                 from google import genai
-                self._genai_client = genai.Client(api_key=self.api_key)
+                from google.genai import types
+                self._genai_client = genai.Client(
+                    api_key=self.api_key,
+                    http_options=types.HttpOptions(timeout=int(self.timeout * 1000))
+                )
             except Exception:
                 self._genai_client = None
 
@@ -206,7 +210,7 @@ class GeminiClient:
             # Coba model-model dalam rantai fallback jika terjadi error koneksi
             response_text = ""
             for m in self.models:
-                for sub_retry in range(3):
+                for sub_retry in range(2):
                     try:
                         model_used = m
                         response_text = self.call_gemini_raw(
@@ -218,17 +222,22 @@ class GeminiClient:
                         break
                     except urllib.error.HTTPError as he:
                         last_error = he
-                        # Jika server sedang sibuk (503) atau terkena rate limit (429), tunggu dan coba lagi
                         if he.code in (429, 503):
-                            time.sleep(2.0 * (sub_retry + 1))
+                            time.sleep(1.0 * (sub_retry + 1))
                             continue
-                        elif he.code == 404:
-                            break  # Model tidak tersedia di akun ini, coba model berikutnya
+                        elif he.code in (400, 404):
+                            break
                         else:
                             raise
                     except Exception as e:
                         last_error = e
-                        time.sleep(1.0)
+                        err_lower = str(e).lower()
+                        if "api_key" in err_lower or "401" in err_lower or "403" in err_lower or "permission_denied" in err_lower:
+                            raise
+                        if "404" in err_lower or "not_found" in err_lower or "not found" in err_lower:
+                            break
+                        if sub_retry == 0:
+                            time.sleep(0.8)
                         continue
                 if response_text:
                     break

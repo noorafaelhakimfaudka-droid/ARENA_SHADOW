@@ -1197,6 +1197,19 @@
           window._currentAudio = audio;
           studioAudioStarted = true;
 
+          // Watchdog agar pemutaran audio MP3 yang macet/stalled tidak pernah membekukan arena
+          const maxAudioMs = Math.max(12000, fullText.length * 160);
+          speechWatchdogTimer = setTimeout(() => {
+            if (roundToken === currentRoundToken && !speechDone) {
+              if (window._currentAudio === audio) {
+                try { audio.pause(); } catch (e) { }
+                window._currentAudio = null;
+              }
+              speechDone = true;
+              checkAdvance();
+            }
+          }, maxAudioMs);
+
           audio.onplay = () => {
             if (roundToken === currentRoundToken) {
               const card = $(`card-${agentIdx}`);
@@ -1215,16 +1228,24 @@
 
           audio.onerror = (e) => {
             console.warn("Studio audio load failed, falling back to browser speech:", e);
+            clearTimeout(speechWatchdogTimer);
             window._currentAudio = null;
             playBrowserTTS();
           };
 
           audio.play().catch(err => {
+            clearTimeout(speechWatchdogTimer);
             if (err && err.name === "NotAllowedError") {
-              console.log("Autoplay paused waiting for user gesture.");
-              toast("🔊 Klik panggung arena untuk mengaktifkan Suara Studio Neural");
+              console.log("Autoplay blocked by browser policy; continuing round advance without blocking.");
+              toast("🔊 Klik panggung untuk suara — babak tetap berlanjut");
+              window._currentAudio = null;
+              if (roundToken === currentRoundToken) {
+                speechDone = true;
+                checkAdvance();
+              }
             } else {
               console.warn("Studio audio load failed, falling back to browser speech:", err);
+              window._currentAudio = null;
               playBrowserTTS();
             }
           });
@@ -1566,14 +1587,14 @@
       const startR = (typeof window.START_ROUND === "number" && window.START_ROUND >= 0) ? window.START_ROUND : 0;
       go(startR);
 
-      // Autoplay HANYA aktif jika URL query parameter secara eksplisit meminta autoplay=1
+      // Autoplay HANYA aktif jika URL query parameter atau window.AUTO_START meminta autoplay
       const urlParams = new URLSearchParams(window.location.search);
-      const shouldAutoPlay = (urlParams.get("autoplay") === "1");
+      const shouldAutoPlay = Boolean(window.AUTO_START) || (urlParams.get("autoplay") === "1");
       if (shouldAutoPlay) {
         setTimeout(() => {
           const btn = $("bAuto");
           if (btn && !auto) btn.click();
-        }, 1200);
+        }, 700);
       }
     }
 
@@ -1590,14 +1611,19 @@
 
       livePollInterval = setInterval(async () => {
         try {
-          let fetchOrigin = "http://localhost:8501";
+          let fetchOrigin = "";
           try {
+            if (window.parent && window.parent.location && window.parent.location.origin && window.parent.location.origin !== "null") {
+              fetchOrigin = window.parent.location.origin;
+            } else if (window.location && window.location.origin && window.location.origin !== "null") {
+              fetchOrigin = window.location.origin;
+            }
+          } catch (e) {
             if (window.location && window.location.origin && window.location.origin !== "null") {
               fetchOrigin = window.location.origin;
-            } else if (window.parent && window.parent.location && window.parent.location.origin && window.parent.location.origin !== "null") {
-              fetchOrigin = window.parent.location.origin;
             }
-          } catch (e) { }
+          }
+          if (!fetchOrigin) fetchOrigin = "http://localhost:8501";
           const resp = await fetch(fetchOrigin + "/app/static/live_progress.json?t=" + Date.now());
           if (!resp.ok) return;
           const data = await resp.json();
@@ -1677,7 +1703,9 @@
       }, 500);
     }
 
-    startLiveProgressPolling();
+    if (window.IS_LIVE_TRAINING) {
+      startLiveProgressPolling();
+    }
 
     // Langsung Fit ke Layar agar bentuk melingkar langsung sempurna
     setZoomFit(false);

@@ -15,9 +15,11 @@ seaborn>=0.12.0
 nbformat>=5.9.0
 nbclient>=0.8.0
 
-# Komunikasi API Cloud
+# Komunikasi API Cloud & TTS
 requests>=2.31.0
 python-dotenv>=1.0.0
+google-genai>=1.0.0
+edge-tts>=6.1.0
 
 # Antarmuka Interaktif Arena
 streamlit>=1.30.0
